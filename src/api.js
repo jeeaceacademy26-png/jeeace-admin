@@ -1,47 +1,45 @@
-const BASE = 'https://jeeace-backend-production.up.railway.app/api';
+import { signInHeaders } from './auth'
+
+const BASE = import.meta.env.VITE_API_URL || 'https://jeeace-backend-production.up.railway.app/api';
 
 function adminPhone() { return localStorage.getItem('adminPhone') || ''; }
 function coachingId() { return localStorage.getItem('coachingId') || ''; }
 
-async function get(path) {
-  const res = await fetch(`${BASE}${path}`);
-  if (!res.ok) throw new Error(await res.text());
+// Every request says who is signed in and which institute they run; the
+// server checks both. A lost sign-in sends the owner back to the login page.
+async function request(method, path, body) {
+  const headers = { ...(await signInHeaders()) };
+  if (coachingId()) headers['x-coaching-id'] = coachingId();
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${BASE}${path}`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401 && coachingId()) {
+    localStorage.clear();
+    window.location.assign('/login');
+  }
+  if (!res.ok) {
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* not JSON */ }
+    const err = new Error((data && data.error) || text || `Error ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return res.json();
 }
 
-async function post(path, body) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-async function put(path, body) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-async function del(path, body = {}) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
+const get = (path) => request('GET', path);
+const post = (path, body) => request('POST', path, body);
+const put = (path, body) => request('PUT', path, body);
+const del = (path, body = {}) => request('DELETE', path, body);
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-export const login = (phone, coachingCode) =>
-  post('/coaching/admin/login', { phone, coachingCode });
+// Call after the OTP step; [coachingCode] only when the number runs more
+// than one institute.
+export const login = (coachingCode) =>
+  post('/coaching/admin/login', coachingCode ? { coachingCode } : {});
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export const getDashboard = () =>
@@ -68,7 +66,7 @@ export const bulkEnroll = (batchId, phones) =>
 
 export const resetDevice = (phone, batchId) =>
   post('/coaching/device-reset', {
-    phone, batchId, adminPhone: adminPhone(),
+    studentPhone: phone, batchId, coachingId: coachingId(), adminPhone: adminPhone(),
   });
 
 // ── Announcements ─────────────────────────────────────────────────────────────
@@ -129,7 +127,7 @@ export const getSyllabus = (batchId) =>
   get(`/coaching/syllabus?batchId=${batchId}`);
 
 export const updateSyllabus = (id, coverage, completed) =>
-  put(`/coaching/syllabus/${id}`, { coverage, completed });
+  put(`/coaching/syllabus/${id}`, { coveragePct: coverage, completed });
 
 // ── Attendance ────────────────────────────────────────────────────────────────
 export const getAttendance = (batchId, date) =>
