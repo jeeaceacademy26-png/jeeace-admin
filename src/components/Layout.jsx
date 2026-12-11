@@ -1,5 +1,6 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
+import { signOut } from '../auth'
 
 const nav = [
   { to: '/dashboard',     label: 'Dashboard',     icon: '📊' },
@@ -22,8 +23,8 @@ export default function Layout() {
   const coachingName = localStorage.getItem('coachingName') || 'Coaching'
   const batchName    = localStorage.getItem('activeBatchName') || ''
 
-  function logout() {
-    localStorage.clear()
+  async function logout() {
+    await signOut()
     navigate('/login')
   }
 
